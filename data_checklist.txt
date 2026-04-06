@@ -1,0 +1,40 @@
+DATA NEEDED FROM EXISTING ADMIN PANEL (https://app.sftrainings.org/admin)
+===============================================================
+
+1. API ENDPOINTS:
+   - Base URL (e.g., https://api.sftrainings.org or similar)
+   - Login/Authentication endpoint
+   - Dashboard data endpoints
+   - User management endpoints
+   - Course management endpoints
+   - Content management endpoints
+   - All CRUD operations endpoints
+
+2. AUTHENTICATION:
+   - Login API endpoint
+   - How authentication works (JWT, session, token)
+   - Token format and expiration
+   - How to get authentication token
+
+3. DATABASE SCHEMA:
+   - All table names
+   - Table structures (columns, data types)
+   - Relationships between tables
+   - Sample data (if possible)
+
+4. API DOCUMENTATION:
+   - Request format (JSON structure)
+   - Response format (JSON structure)
+   - Error codes and messages
+   - Postman collection (if available)
+
+5. ACCESS CREDENTIALS:
+   - Development/test environment URL
+   - Test admin login credentials
+   - API keys or tokens for testing
+
+6. EXISTING FEATURES DATA:
+   - What data the admin panel displays
+   - What operations it performs
+   - Dashboard statistics endpoints
+   - Reports/data export endpoints
