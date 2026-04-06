@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, Children, useLayoutEffect } from 'react';
+import { Link } from 'react-router-dom';
 import { publicAPI } from '../services/api';
 import { Menu, X, CheckCircle, Award, Clock, BarChart2, BookOpen, Smartphone, BarChart3, BrainCircuit, Download, BellRing, LayoutDashboard, ChevronDown, Search, Globe, GraduationCap, Monitor, Users, PhoneCall, Quote } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -990,7 +991,9 @@ export default function LandingPage() {
             <LayoutDashboard className="text-[#b39359] mb-6 text-xl" />
             <h4 className="font-bold text-sm uppercase tracking-wider mb-2">My Academy</h4>
             <p className="text-xs text-stone-500 font-light leading-relaxed mb-6">Personalized dashboard and progress tracking.</p>
-            <a href="#" className="text-[#b39359] text-[10px] font-bold uppercase tracking-widest">Dashboard</a>
+            <Link to="/login" className="text-[#b39359] text-[10px] font-bold uppercase tracking-widest">
+              Login
+            </Link>
           </div>
           <div className="bg-white p-8 rounded-sm card-hover transition-all border border-stone-50">
             <Download className="text-[#b39359] mb-6 text-xl" />

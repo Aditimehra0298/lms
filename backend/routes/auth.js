@@ -39,13 +39,27 @@ router.post('/login', async (req, res) => {
     // Hash password with SHA1 (same as PHP)
     const hashedPassword = sha1Hash(password);
 
-    // Query database - check email OR mobile; allow admin (role_id=1) even if status=0
+    // Match email (case-insensitive) or mobile (exact trim, or digits-only for +91 / spaces etc.)
+    const input = emailOrMobile;
+    const digitsOnly = input.replace(/\D/g, '');
+    let mobileDigitsClause = '';
+    const params = [hashedPassword, input, input];
+    if (digitsOnly.length >= 8) {
+      mobileDigitsClause =
+        ' OR REPLACE(REPLACE(REPLACE(REPLACE(TRIM(COALESCE(mobile,\'\')),\' \',\'\'),\'-\',\'\'),\'+\',\'\'),\'(\',\'\') = ?';
+      params.push(digitsOnly);
+    }
+
     const [rows] = await pool.execute(
       `SELECT * FROM trng_users 
-       WHERE (LOWER(TRIM(COALESCE(email,''))) = LOWER(?) OR TRIM(COALESCE(mobile,'')) = ?) 
-       AND password = ? 
-       AND (status = 1 OR role_id = 1)`,
-      [emailOrMobile, emailOrMobile, hashedPassword]
+       WHERE password = ? 
+       AND (status = 1 OR role_id = 1)
+       AND (
+         LOWER(TRIM(COALESCE(email,''))) = LOWER(?)
+         OR TRIM(COALESCE(mobile,'')) = ?
+         ${mobileDigitsClause}
+       )`,
+      params
     );
 
     if (!rows || rows.length === 0) {
@@ -114,29 +128,41 @@ router.post('/register', async (req, res) => {
       industry,
       designation,
       experience,
-      country
+      country,
+      user_type
     } = req.body;
 
-    // Validate required fields
-    if (!candidate_name || !mobile || !email || !password) {
-      return res.status(400).json({
-        success: false,
-        message: 'Name, mobile, email, and password are required'
-      });
-    }
+    /** Maps registration user_type to trng_users.role_id (see trng_roles seed). */
+    const roleIdFromUserType = (ut) => {
+      switch (ut) {
+        case 'CANDIDATE':
+          return 2;
+        case 'TRAINER':
+          return 3;
+        case 'MICRO_FRANCHISE':
+          return 5; // Franchise
+        default:
+          return 2;
+      }
+    };
+    const roleId = roleIdFromUserType(user_type);
 
-    // Validate referrer code only for Organization type
-    if (candidate_type === 'Organization' && !company_referrer_code && !user_referrer_code) {
+    const emailTrim = typeof email === 'string' ? email.trim() : '';
+    const mobileNorm =
+      (mobile != null && String(mobile).trim()) || emailTrim;
+
+    // Validate required fields (mobile optional — use email when omitted for DB compatibility)
+    if (!candidate_name || !emailTrim || !password) {
       return res.status(400).json({
         success: false,
-        message: 'Referrer code is required for Organization'
+        message: 'Name, email, and password are required'
       });
     }
 
     // Check if email already exists
     const [existingEmail] = await pool.execute(
       'SELECT id FROM trng_users WHERE email = ?',
-      [email]
+      [emailTrim]
     );
 
     if (existingEmail.length > 0) {
@@ -146,10 +172,10 @@ router.post('/register', async (req, res) => {
       });
     }
 
-    // Check if mobile already exists
+    // Check if mobile already exists (when distinct from email, avoids duplicate phone)
     const [existingMobile] = await pool.execute(
       'SELECT id FROM trng_users WHERE mobile = ?',
-      [mobile]
+      [mobileNorm]
     );
 
     if (existingMobile.length > 0) {
@@ -168,15 +194,16 @@ router.post('/register', async (req, res) => {
        (candidate_name, candidate_type, company_referrer_code, user_referrer_code, 
         mobile, email, password, role_id, date_of_birth, 
         industry, designation, experience, country, date_added, status) 
-       VALUES (?, ?, ?, ?, ?, ?, ?, 2, ?, ?, ?, ?, ?, CURDATE(), 1)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURDATE(), 1)`,
       [
         candidate_name, 
         candidate_type || null,
         company_referrer_code || user_referrer_code || null,
         user_referrer_code || company_referrer_code || null,
-        mobile, 
-        email, 
+        mobileNorm, 
+        emailTrim, 
         hashedPassword, 
+        roleId,
         date_of_birth || null,
         industry || null, 
         designation || null, 
@@ -191,8 +218,10 @@ router.post('/register', async (req, res) => {
       data: {
         id: result.insertId,
         candidate_name,
-        email,
-        mobile
+        email: emailTrim,
+        mobile: mobileNorm,
+        user_type: user_type || 'CANDIDATE',
+        role_id: roleId
       }
     });
 

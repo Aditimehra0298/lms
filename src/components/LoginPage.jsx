@@ -1,7 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { User, Lock, Eye, EyeOff, ArrowRight, Mail, Phone, Menu, X, Calendar, Briefcase, Building2, ChevronDown, Search } from 'lucide-react';
+import { User, Lock, Eye, EyeOff, ArrowRight, Mail, Menu, X, ChevronDown, Search } from 'lucide-react';
 import { auth } from '../services/api';
+
+/** Prefilled + mock login (when VITE_USE_MOCK_AUTH=true). Override in .env */
+const DEMO_EMAIL = import.meta.env.VITE_DEMO_EMAIL || 'test@gmail.com';
+const DEMO_PASSWORD = import.meta.env.VITE_DEMO_PASSWORD || '123456';
+const USE_MOCK_AUTH = import.meta.env.VITE_USE_MOCK_AUTH === 'true';
 
 export default function LoginPage() {
   const navigate = useNavigate();
@@ -51,12 +56,12 @@ export default function LoginPage() {
   
   // Form data matching trng_users table structure
   const [formData, setFormData] = useState({
-    // Login fields
-    emailOrMobile: '',      // Can be email or mobile for login
+    // Login fields (prefilled for quick testing — user must exist in DB or register first)
+    emailOrMobile: DEMO_EMAIL,
+    password: DEMO_PASSWORD,
     
     // Registration fields (matching database)
     selectType: 'Individual',  // Individual or Organization
-    referrerCode: '',          // Referrer code
     candidate_name: '',        // Full name
     userType: 'CANDIDATE',     // User type (CANDIDATE, etc.)
     date_of_birth: '',         // Date of birth
@@ -66,7 +71,6 @@ export default function LoginPage() {
     country: 'INDIA',          // Country
     mobile: '',                // Phone number
     email: '',                 // Email address
-    password: '',              // Password
     confirmPassword: '',      // Confirm password
     captcha: '',              // Captcha input
     discountCoupon: '',       // Discount coupon (optional)
@@ -127,26 +131,22 @@ export default function LoginPage() {
         ...prev,
         [name]: type === 'checkbox' ? checked : value
       };
-      // Clear referrer code when switching from Organization to Individual
-      if (name === 'selectType' && value === 'Individual') {
-        updated.referrerCode = '';
-      }
       return updated;
     });
     if (error) setError('');
   };
 
   const toggleMode = () => {
+    const goingToRegister = isLogin;
     setIsLogin(!isLogin);
     setError('');
     setSuccess('');
     setFormData(prev => ({ 
       ...prev, 
-      password: '', 
+      password: goingToRegister ? '' : DEMO_PASSWORD,
       confirmPassword: '',
-      emailOrMobile: '',
+      emailOrMobile: goingToRegister ? '' : DEMO_EMAIL,
       selectType: 'Individual',
-      referrerCode: '', // Clear referrer code when switching modes
       candidate_name: '',
       userType: 'CANDIDATE',
       mobile: '',
@@ -159,7 +159,7 @@ export default function LoginPage() {
       captcha: '',
       discountCoupon: ''
     }));
-    if (!isLogin) {
+    if (goingToRegister) {
       generateCaptcha();
     }
   };
@@ -177,6 +177,35 @@ export default function LoginPage() {
       // LOGIN VALIDATION
       if (!formData.emailOrMobile || !formData.password) {
         setError('Please enter email/mobile and password');
+        return;
+      }
+
+      const emailOrMobile = formData.emailOrMobile.trim();
+      const password = formData.password;
+
+      // Frontend-only demo: same Sign In → dashboard, no API (set VITE_USE_MOCK_AUTH=true in .env)
+      if (USE_MOCK_AUTH) {
+        const emailOk =
+          emailOrMobile.toLowerCase() === DEMO_EMAIL.toLowerCase() ||
+          emailOrMobile === DEMO_EMAIL;
+        const passOk = password === DEMO_PASSWORD;
+        if (emailOk && passOk) {
+          const mockUser = {
+            id: 999001,
+            email: DEMO_EMAIL,
+            role_id: 2,
+            candidate_name: 'Demo User',
+            mobile: '',
+            status: 1,
+            date_of_birth: null,
+            image: null,
+          };
+          localStorage.setItem('authToken', 'mock-dev-token');
+          localStorage.setItem('currentUser', JSON.stringify(mockUser));
+          navigate('/dashboard');
+          return;
+        }
+        setError('Invalid email or password.');
         return;
       }
 
@@ -224,40 +253,25 @@ export default function LoginPage() {
       }
       
     } else {
-      // REGISTRATION VALIDATION
-      if (!formData.candidate_name || !formData.mobile || !formData.email || !formData.password) {
-        setError('Please fill in all required fields (Name, Mobile, Email, Password)');
+      // REGISTRATION — name, email, password, confirm, captcha
+      const emailTrim = formData.email?.trim() || '';
+      if (!formData.candidate_name?.trim() || !emailTrim || !formData.password) {
+        setError('Please fill in name, email, and password');
         return;
       }
 
-      // Referrer code validation (required only for Organization)
-      if (formData.selectType === 'Organization' && !formData.referrerCode) {
-        setError('Please enter referrer code for Organization');
-        return;
-      }
-
-      // Captcha validation
       if (captchaInput !== captchaValue) {
         setError('Invalid captcha. Please try again.');
         generateCaptcha();
         return;
       }
 
-      // Email format validation
       const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-      if (!emailRegex.test(formData.email)) {
+      if (!emailRegex.test(emailTrim)) {
         setError('Please enter a valid email address');
         return;
       }
 
-      // Mobile validation
-      const mobileRegex = /^[+]?[\d\s-]{10,15}$/;
-      if (!mobileRegex.test(formData.mobile)) {
-        setError('Please enter a valid mobile number');
-        return;
-      }
-
-      // Password validation
       if (formData.password.length < 6) {
         setError('Password must be at least 6 characters');
         return;
@@ -271,21 +285,20 @@ export default function LoginPage() {
       setIsLoading(true);
 
       try {
-        // Call backend API for registration
         const response = await auth.register({
-          candidate_name: formData.candidate_name,
+          candidate_name: formData.candidate_name.trim(),
           candidate_type: formData.selectType,
-          company_referrer_code: formData.selectType === 'Organization' ? formData.referrerCode : null,
-          user_referrer_code: formData.selectType === 'Organization' ? formData.referrerCode : null,
-          mobile: formData.mobile,
-          email: formData.email,
+          company_referrer_code: null,
+          user_referrer_code: null,
+          mobile: emailTrim,
+          email: emailTrim,
           password: formData.password,
-          date_of_birth: formData.date_of_birth || null,
-          industry: formData.industry || null,
-          designation: formData.designation || null,
-          experience: formData.experience || null,
-          country: formData.country || null,
-          // Note: userType, discountCoupon may need backend support
+          date_of_birth: null,
+          industry: null,
+          designation: null,
+          experience: null,
+          country: null,
+          user_type: formData.userType,
         });
 
         if (response.success) {
@@ -302,7 +315,6 @@ export default function LoginPage() {
               password: '',
               confirmPassword: '',
               selectType: 'Individual',
-              referrerCode: '',
               candidate_name: '',
               userType: 'CANDIDATE',
               mobile: '',
@@ -828,376 +840,213 @@ export default function LoginPage() {
                   </div>
                 )}
 
-                {/* REGISTRATION FIELDS */}
+                {/* REGISTRATION — two columns on md+ */}
                 {!isLogin && (
-                  <>
-                    {/* First Row: Select Type, Referrer Code (only for Organization) */}
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      {/* Select Type (Individual/Organization) */}
-                      <div className="space-y-2">
-                        <label className="text-xs font-semibold text-white/90 uppercase tracking-wider">Select Type *</label>
-                        <div className="flex gap-6">
-                          <label className="flex items-center space-x-2 cursor-pointer group">
-                            <input
-                              type="radio"
-                              name="selectType"
-                              value="Individual"
-                              checked={formData.selectType === 'Individual'}
-                              onChange={handleInputChange}
-                              className="w-4 h-4 text-[#b39359] bg-white/10 border-white/30 focus:ring-[#b39359] focus:ring-offset-0"
-                            />
-                            <span className="text-white/80 group-hover:text-white transition-colors">Individual</span>
-                          </label>
-                          <label className="flex items-center space-x-2 cursor-pointer group">
-                            <input
-                              type="radio"
-                              name="selectType"
-                              value="Organization"
-                              checked={formData.selectType === 'Organization'}
-                              onChange={handleInputChange}
-                              className="w-4 h-4 text-[#b39359] bg-white/10 border-white/30 focus:ring-[#b39359] focus:ring-offset-0"
-                            />
-                            <span className="text-white/80 group-hover:text-white transition-colors">Organization</span>
-                          </label>
-                        </div>
-                      </div>
-
-                      {/* Enter Referrer Code - Only for Organization */}
-                      {formData.selectType === 'Organization' && (
-                        <div className="space-y-2">
-                          <label className="text-xs font-semibold text-white/90 uppercase tracking-wider">Enter Referrer Code *</label>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-5">
+                    <div className="space-y-2">
+                      <label className="text-xs font-semibold text-white/90 uppercase tracking-wider">Account type *</label>
+                      <div className="flex flex-wrap gap-6">
+                        <label className="flex items-center space-x-2 cursor-pointer group">
                           <input
-                            type="text"
-                            name="referrerCode"
-                            value={formData.referrerCode}
+                            type="radio"
+                            name="selectType"
+                            value="Individual"
+                            checked={formData.selectType === 'Individual'}
                             onChange={handleInputChange}
-                            className="block w-full px-4 py-3 bg-white/10 backdrop-blur-sm border border-white/20 rounded-sm text-white placeholder-white/50 focus:outline-none focus:ring-2 focus:ring-[#b39359]/50 focus:border-[#b39359] transition-all text-sm"
-                            placeholder="Enter Referrer Code"
-                            required={formData.selectType === 'Organization'}
+                            className="w-4 h-4 text-[#b39359] bg-white/10 border-white/30 focus:ring-[#b39359] focus:ring-offset-0"
                           />
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Second Row: Name, User Type */}
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      {/* Name */}
-                      <div className="space-y-2">
-                        <label className="text-xs font-semibold text-white/90 uppercase tracking-wider">Name *</label>
-                        <div className="relative group">
-                          <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-                            <User className="h-5 w-5 text-white/60 group-focus-within:text-[#b39359] transition-colors" />
-                          </div>
+                          <span className="text-white/80 group-hover:text-white transition-colors">Individual</span>
+                        </label>
+                        <label className="flex items-center space-x-2 cursor-pointer group">
                           <input
-                            type="text"
-                            name="candidate_name"
-                            value={formData.candidate_name}
+                            type="radio"
+                            name="selectType"
+                            value="Organization"
+                            checked={formData.selectType === 'Organization'}
                             onChange={handleInputChange}
-                            className="block w-full pl-12 pr-4 py-3 bg-white/10 backdrop-blur-sm border border-white/20 rounded-sm text-white placeholder-white/50 focus:outline-none focus:ring-2 focus:ring-[#b39359]/50 focus:border-[#b39359] transition-all text-sm"
-                            placeholder="Name"
-                            required={!isLogin}
+                            className="w-4 h-4 text-[#b39359] bg-white/10 border-white/30 focus:ring-[#b39359] focus:ring-offset-0"
                           />
-                        </div>
-                      </div>
-
-                      {/* Select User Type */}
-                      <div className="space-y-2">
-                        <label className="text-xs font-semibold text-white/90 uppercase tracking-wider">Select User Type *</label>
-                        <select
-                          name="userType"
-                          value={formData.userType}
-                          onChange={handleInputChange}
-                          className="block w-full px-4 py-3 bg-white/10 backdrop-blur-sm border border-white/20 rounded-sm text-white focus:outline-none focus:ring-2 focus:ring-[#b39359]/50 focus:border-[#b39359] transition-all text-sm [color-scheme:dark]"
-                          required={!isLogin}
-                        >
-                          <option value="CANDIDATE" className="bg-stone-900">CANDIDATE</option>
-                          <option value="TRAINER" className="bg-stone-900">TRAINER</option>
-                          <option value="ADMIN" className="bg-stone-900">ADMIN</option>
-                        </select>
+                          <span className="text-white/80 group-hover:text-white transition-colors">Organization</span>
+                        </label>
                       </div>
                     </div>
 
-                    {/* Third Row: Date of Birth, Country */}
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      {/* Date of Birth */}
-                      <div className="space-y-2">
-                        <label className="text-xs font-semibold text-white/90 uppercase tracking-wider">Date of Birth</label>
-                        <div className="relative group">
-                          <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-                            <Calendar className="h-5 w-5 text-white/60 group-focus-within:text-[#b39359] transition-colors" />
-                          </div>
-                          <input
-                            type="date"
-                            name="date_of_birth"
-                            value={formData.date_of_birth}
-                            onChange={handleInputChange}
-                            className="block w-full pl-12 pr-4 py-3 bg-white/10 backdrop-blur-sm border border-white/20 rounded-sm text-white placeholder-white/50 focus:outline-none focus:ring-2 focus:ring-[#b39359]/50 focus:border-[#b39359] transition-all text-sm [color-scheme:dark]"
-                            placeholder="dd/mm/yyyy"
-                          />
-                        </div>
-                      </div>
-
-                      {/* Country */}
-                      <div className="space-y-2">
-                        <label className="text-xs font-semibold text-white/90 uppercase tracking-wider">Country</label>
-                        <select
-                          name="country"
-                          value={formData.country}
-                          onChange={handleInputChange}
-                          className="block w-full px-4 py-3 bg-white/10 backdrop-blur-sm border border-white/20 rounded-sm text-white focus:outline-none focus:ring-2 focus:ring-[#b39359]/50 focus:border-[#b39359] transition-all text-sm [color-scheme:dark]"
-                        >
-                          <option value="INDIA" className="bg-stone-900">INDIA</option>
-                          <option value="USA" className="bg-stone-900">USA</option>
-                          <option value="UK" className="bg-stone-900">UK</option>
-                          <option value="CANADA" className="bg-stone-900">CANADA</option>
-                          <option value="AUSTRALIA" className="bg-stone-900">AUSTRALIA</option>
-                          <option value="OTHER" className="bg-stone-900">OTHER</option>
-                        </select>
-                      </div>
+                    <div className="space-y-2">
+                      <label className="text-xs font-semibold text-white/90 uppercase tracking-wider">User type *</label>
+                      <select
+                        name="userType"
+                        value={formData.userType}
+                        onChange={handleInputChange}
+                        className="block w-full px-4 py-3 bg-white/10 backdrop-blur-sm border border-white/20 rounded-sm text-white focus:outline-none focus:ring-2 focus:ring-[#b39359]/50 focus:border-[#b39359] transition-all text-sm [color-scheme:dark]"
+                        required={!isLogin}
+                      >
+                        <option value="CANDIDATE" className="bg-stone-900">Candidate</option>
+                        <option value="TRAINER" className="bg-stone-900">Trainer</option>
+                        <option value="MICRO_FRANCHISE" className="bg-stone-900">Micro franchise</option>
+                      </select>
                     </div>
 
-                    {/* Fourth Row: Industry, Designation, Experience */}
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                      {/* Industry */}
-                      <div className="space-y-2">
-                        <label className="text-xs font-semibold text-white/90 uppercase tracking-wider">Industry *</label>
-                        <div className="relative group">
-                          <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-                            <Building2 className="h-5 w-5 text-white/60 group-focus-within:text-[#b39359] transition-colors" />
-                          </div>
-                          <input
-                            type="text"
-                            name="industry"
-                            value={formData.industry}
-                            onChange={handleInputChange}
-                            className="block w-full pl-12 pr-4 py-3 bg-white/10 backdrop-blur-sm border border-white/20 rounded-sm text-white placeholder-white/50 focus:outline-none focus:ring-2 focus:ring-[#b39359]/50 focus:border-[#b39359] transition-all text-sm"
-                            placeholder="e.g., Manufacturing..."
-                            required={!isLogin}
-                          />
+                    <div className="space-y-2">
+                      <label className="text-xs font-semibold text-white/90 uppercase tracking-wider">Name *</label>
+                      <div className="relative group">
+                        <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
+                          <User className="h-5 w-5 text-white/60 group-focus-within:text-[#b39359] transition-colors" />
                         </div>
-                      </div>
-
-                      {/* Designation */}
-                      <div className="space-y-2">
-                        <label className="text-xs font-semibold text-white/90 uppercase tracking-wider">Designation</label>
-                        <div className="relative group">
-                          <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-                            <Briefcase className="h-5 w-5 text-white/60 group-focus-within:text-[#b39359] transition-colors" />
-                          </div>
-                          <input
-                            type="text"
-                            name="designation"
-                            value={formData.designation}
-                            onChange={handleInputChange}
-                            className="block w-full pl-12 pr-4 py-3 bg-white/10 backdrop-blur-sm border border-white/20 rounded-sm text-white placeholder-white/50 focus:outline-none focus:ring-2 focus:ring-[#b39359]/50 focus:border-[#b39359] transition-all text-sm"
-                            placeholder="e.g., Manager..."
-                          />
-                        </div>
-                      </div>
-
-                      {/* Experience */}
-                      <div className="space-y-2">
-                        <label className="text-xs font-semibold text-white/90 uppercase tracking-wider">Experience</label>
                         <input
                           type="text"
-                          name="experience"
-                          value={formData.experience}
+                          name="candidate_name"
+                          value={formData.candidate_name}
                           onChange={handleInputChange}
-                          className="block w-full px-4 py-3 bg-white/10 backdrop-blur-sm border border-white/20 rounded-sm text-white placeholder-white/50 focus:outline-none focus:ring-2 focus:ring-[#b39359]/50 focus:border-[#b39359] transition-all text-sm"
-                          placeholder="No. of Years"
+                          className="block w-full pl-12 pr-4 py-3 bg-white/10 backdrop-blur-sm border border-white/20 rounded-sm text-white placeholder-white/50 focus:outline-none focus:ring-2 focus:ring-[#b39359]/50 focus:border-[#b39359] transition-all text-sm"
+                          placeholder="Full name"
+                          required={!isLogin}
                         />
                       </div>
                     </div>
 
-                    {/* LOGIN Section Divider */}
-                    <div className="my-6 py-3 bg-white/10 backdrop-blur-sm border-t border-b border-white/20">
-                      <h3 className="text-sm font-bold text-white uppercase tracking-wider text-center">LOGIN *</h3>
-                    </div>
-
-                    {/* Fifth Row: Email, Mobile */}
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      {/* Email */}
-                      <div className="space-y-2">
-                        <label className="text-xs font-semibold text-white/90 uppercase tracking-wider">Email *</label>
-                        <div className="relative group">
-                          <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-                            <Mail className="h-5 w-5 text-white/60 group-focus-within:text-[#b39359] transition-colors" />
-                          </div>
-                          <input
-                            type="email"
-                            name="email"
-                            value={formData.email}
-                            onChange={handleInputChange}
-                            className="block w-full pl-12 pr-4 py-3 bg-white/10 backdrop-blur-sm border border-white/20 rounded-sm text-white placeholder-white/50 focus:outline-none focus:ring-2 focus:ring-[#b39359]/50 focus:border-[#b39359] transition-all text-sm"
-                            placeholder="Email"
-                            required={!isLogin}
-                          />
+                    <div className="space-y-2">
+                      <label className="text-xs font-semibold text-white/90 uppercase tracking-wider">Email (Gmail) *</label>
+                      <div className="relative group">
+                        <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
+                          <Mail className="h-5 w-5 text-white/60 group-focus-within:text-[#b39359] transition-colors" />
                         </div>
-                      </div>
-
-                      {/* Mobile */}
-                      <div className="space-y-2">
-                        <label className="text-xs font-semibold text-white/90 uppercase tracking-wider">Mobile *</label>
-                        <div className="relative group">
-                          <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-                            <Phone className="h-5 w-5 text-white/60 group-focus-within:text-[#b39359] transition-colors" />
-                          </div>
-                          <input
-                            type="tel"
-                            name="mobile"
-                            value={formData.mobile}
-                            onChange={handleInputChange}
-                            className="block w-full pl-12 pr-4 py-3 bg-white/10 backdrop-blur-sm border border-white/20 rounded-sm text-white placeholder-white/50 focus:outline-none focus:ring-2 focus:ring-[#b39359]/50 focus:border-[#b39359] transition-all text-sm"
-                            placeholder="Mobile"
-                            required={!isLogin}
-                          />
-                        </div>
+                        <input
+                          type="email"
+                          name="email"
+                          value={formData.email}
+                          onChange={handleInputChange}
+                          className="block w-full pl-12 pr-4 py-3 bg-white/10 backdrop-blur-sm border border-white/20 rounded-sm text-white placeholder-white/50 focus:outline-none focus:ring-2 focus:ring-[#b39359]/50 focus:border-[#b39359] transition-all text-sm"
+                          placeholder="you@gmail.com"
+                          required={!isLogin}
+                          autoComplete="email"
+                        />
                       </div>
                     </div>
-                  </>
+                  </div>
                 )}
 
-                {/* Password Input */}
-                <div className="space-y-2">
-                  <label className="text-xs font-semibold text-white/90 uppercase tracking-wider">
-                    {isLogin ? 'Password' : 'Password *'}
-                  </label>
-                  <div className="relative group">
-                    <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-                      <Lock className="h-5 w-5 text-white/60 group-focus-within:text-[#b39359] transition-colors" />
+                {/* Password — full width on login; half + half on register */}
+                {isLogin ? (
+                  <div className="space-y-2">
+                    <label className="text-xs font-semibold text-white/90 uppercase tracking-wider">Password</label>
+                    <div className="relative group">
+                      <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
+                        <Lock className="h-5 w-5 text-white/60 group-focus-within:text-[#b39359] transition-colors" />
+                      </div>
+                      <input
+                        type={showPassword ? "text" : "password"}
+                        name="password"
+                        value={formData.password}
+                        onChange={handleInputChange}
+                        className="block w-full pl-12 pr-12 py-3 bg-white/10 backdrop-blur-sm border border-white/20 rounded-sm text-white placeholder-white/50 focus:outline-none focus:ring-2 focus:ring-[#b39359]/50 focus:border-[#b39359] transition-all text-sm"
+                        placeholder="••••••••"
+                        required
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword(!showPassword)}
+                        className="absolute inset-y-0 right-0 pr-4 flex items-center"
+                        aria-label="Toggle password visibility"
+                      >
+                        {showPassword ? (
+                          <EyeOff className="h-5 w-5 text-white/60 hover:text-[#b39359] transition-colors cursor-pointer" />
+                        ) : (
+                          <Eye className="h-5 w-5 text-white/60 hover:text-[#b39359] transition-colors cursor-pointer" />
+                        )}
+                      </button>
                     </div>
-                    <input
-                      type={showPassword ? "text" : "password"}
-                      name="password"
-                      value={formData.password}
-                      onChange={handleInputChange}
-                      className="block w-full pl-12 pr-12 py-3 bg-white/10 backdrop-blur-sm border border-white/20 rounded-sm text-white placeholder-white/50 focus:outline-none focus:ring-2 focus:ring-[#b39359]/50 focus:border-[#b39359] transition-all text-sm"
-                      placeholder={isLogin ? "••••••••" : "Password"}
-                      required
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword(!showPassword)}
-                      className="absolute inset-y-0 right-0 pr-4 flex items-center"
-                      aria-label="Toggle password visibility"
-                    >
-                      {showPassword ? (
-                        <EyeOff className="h-5 w-5 text-white/60 hover:text-[#b39359] transition-colors cursor-pointer" />
-                      ) : (
-                        <Eye className="h-5 w-5 text-white/60 hover:text-[#b39359] transition-colors cursor-pointer" />
-                      )}
-                    </button>
                   </div>
-                </div>
-
-                {/* Confirm Password (Register Only) */}
-                {!isLogin && (
-                  <>
-                    {/* Sixth Row: Password, Confirm Password */}
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      <div className="space-y-2">
-                        <label className="text-xs font-semibold text-white/90 uppercase tracking-wider">Password *</label>
-                        <div className="relative group">
-                          <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-                            <Lock className="h-5 w-5 text-white/60 group-focus-within:text-[#b39359] transition-colors" />
-                          </div>
-                          <input
-                            type={showPassword ? "text" : "password"}
-                            name="password"
-                            value={formData.password}
-                            onChange={handleInputChange}
-                            className="block w-full pl-12 pr-12 py-3 bg-white/10 backdrop-blur-sm border border-white/20 rounded-sm text-white placeholder-white/50 focus:outline-none focus:ring-2 focus:ring-[#b39359]/50 focus:border-[#b39359] transition-all text-sm"
-                            placeholder="Password"
-                            required
-                          />
-                          <button
-                            type="button"
-                            onClick={() => setShowPassword(!showPassword)}
-                            className="absolute inset-y-0 right-0 pr-4 flex items-center"
-                            aria-label="Toggle password visibility"
-                          >
-                            {showPassword ? (
-                              <EyeOff className="h-5 w-5 text-white/60 hover:text-[#b39359] transition-colors cursor-pointer" />
-                            ) : (
-                              <Eye className="h-5 w-5 text-white/60 hover:text-[#b39359] transition-colors cursor-pointer" />
-                            )}
-                          </button>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-5">
+                    <div className="space-y-2">
+                      <label className="text-xs font-semibold text-white/90 uppercase tracking-wider">Password *</label>
+                      <div className="relative group">
+                        <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
+                          <Lock className="h-5 w-5 text-white/60 group-focus-within:text-[#b39359] transition-colors" />
                         </div>
-                      </div>
-
-                      <div className="space-y-2">
-                        <label className="text-xs font-semibold text-white/90 uppercase tracking-wider">Confirm Password *</label>
-                        <div className="relative group">
-                          <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-                            <Lock className="h-5 w-5 text-white/60 group-focus-within:text-[#b39359] transition-colors" />
-                          </div>
-                          <input
-                            type={showConfirmPassword ? "text" : "password"}
-                            name="confirmPassword"
-                            value={formData.confirmPassword}
-                            onChange={handleInputChange}
-                            className="block w-full pl-12 pr-12 py-3 bg-white/10 backdrop-blur-sm border border-white/20 rounded-sm text-white placeholder-white/50 focus:outline-none focus:ring-2 focus:ring-[#b39359]/50 focus:border-[#b39359] transition-all text-sm"
-                            placeholder="Password"
-                            required={!isLogin}
-                          />
-                          <button
-                            type="button"
-                            onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                            className="absolute inset-y-0 right-0 pr-4 flex items-center"
-                            aria-label="Toggle confirm password visibility"
-                          >
-                            {showConfirmPassword ? (
-                              <EyeOff className="h-5 w-5 text-white/60 hover:text-[#b39359] transition-colors cursor-pointer" />
-                            ) : (
-                              <Eye className="h-5 w-5 text-white/60 hover:text-[#b39359] transition-colors cursor-pointer" />
-                            )}
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Seventh Row: Captcha, Discount Coupon */}
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      {/* Captcha */}
-                      <div className="space-y-2">
-                        <label className="text-xs font-semibold text-white/90 uppercase tracking-wider">Captcha *</label>
-                        <div className="flex gap-3 items-center">
-                          <input
-                            type="text"
-                            name="captcha"
-                            value={captchaInput}
-                            onChange={(e) => setCaptchaInput(e.target.value)}
-                            className="flex-1 px-4 py-3 bg-white/10 backdrop-blur-sm border border-white/20 rounded-sm text-white placeholder-white/50 focus:outline-none focus:ring-2 focus:ring-[#b39359]/50 focus:border-[#b39359] transition-all text-sm"
-                            placeholder="Enter Captcha"
-                            required={!isLogin}
-                          />
-                          <div className="px-4 py-3 bg-white/20 backdrop-blur-sm border border-white/30 rounded-sm text-[#b39359] font-bold text-lg tracking-wider min-w-[100px] text-center">
-                            {captchaValue}
-                          </div>
-                        </div>
+                        <input
+                          type={showPassword ? "text" : "password"}
+                          name="password"
+                          value={formData.password}
+                          onChange={handleInputChange}
+                          className="block w-full pl-12 pr-12 py-3 bg-white/10 backdrop-blur-sm border border-white/20 rounded-sm text-white placeholder-white/50 focus:outline-none focus:ring-2 focus:ring-[#b39359]/50 focus:border-[#b39359] transition-all text-sm"
+                          placeholder="Password"
+                          required
+                        />
                         <button
                           type="button"
-                          onClick={generateCaptcha}
-                          className="text-xs text-white/80 hover:text-[#b39359] underline transition-colors"
+                          onClick={() => setShowPassword(!showPassword)}
+                          className="absolute inset-y-0 right-0 pr-4 flex items-center"
+                          aria-label="Toggle password visibility"
                         >
-                          Can't read the image? click here to refresh.
+                          {showPassword ? (
+                            <EyeOff className="h-5 w-5 text-white/60 hover:text-[#b39359] transition-colors cursor-pointer" />
+                          ) : (
+                            <Eye className="h-5 w-5 text-white/60 hover:text-[#b39359] transition-colors cursor-pointer" />
+                          )}
                         </button>
                       </div>
-
-                      {/* Discount Coupon */}
-                      <div className="space-y-2">
-                        <label className="text-xs font-semibold text-white/90 uppercase tracking-wider">Discount Coupon (if Available)</label>
+                    </div>
+                    <div className="space-y-2">
+                      <label className="text-xs font-semibold text-white/90 uppercase tracking-wider">Confirm password *</label>
+                      <div className="relative group">
+                        <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
+                          <Lock className="h-5 w-5 text-white/60 group-focus-within:text-[#b39359] transition-colors" />
+                        </div>
                         <input
-                          type="text"
-                          name="discountCoupon"
-                          value={formData.discountCoupon}
+                          type={showConfirmPassword ? "text" : "password"}
+                          name="confirmPassword"
+                          value={formData.confirmPassword}
                           onChange={handleInputChange}
-                          className="block w-full px-4 py-3 bg-white/10 backdrop-blur-sm border border-white/20 rounded-sm text-white placeholder-white/50 focus:outline-none focus:ring-2 focus:ring-[#b39359]/50 focus:border-[#b39359] transition-all text-sm"
-                          placeholder="Discount Coupon"
+                          className="block w-full pl-12 pr-12 py-3 bg-white/10 backdrop-blur-sm border border-white/20 rounded-sm text-white placeholder-white/50 focus:outline-none focus:ring-2 focus:ring-[#b39359]/50 focus:border-[#b39359] transition-all text-sm"
+                          placeholder="Re-enter password"
+                          required={!isLogin}
+                          autoComplete="new-password"
                         />
+                        <button
+                          type="button"
+                          onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                          className="absolute inset-y-0 right-0 pr-4 flex items-center"
+                          aria-label="Toggle confirm password visibility"
+                        >
+                          {showConfirmPassword ? (
+                            <EyeOff className="h-5 w-5 text-white/60 hover:text-[#b39359] transition-colors cursor-pointer" />
+                          ) : (
+                            <Eye className="h-5 w-5 text-white/60 hover:text-[#b39359] transition-colors cursor-pointer" />
+                          )}
+                        </button>
                       </div>
                     </div>
-                  </>
+                  </div>
+                )}
+
+                {/* Captcha — full width (register only) */}
+                {!isLogin && (
+                  <div className="space-y-2 md:max-w-none">
+                    <label className="text-xs font-semibold text-white/90 uppercase tracking-wider">Captcha *</label>
+                    <div className="flex gap-3 items-center flex-wrap md:flex-nowrap">
+                      <input
+                        type="text"
+                        name="captcha"
+                        value={captchaInput}
+                        onChange={(e) => setCaptchaInput(e.target.value)}
+                        className="flex-1 min-w-[140px] px-4 py-3 bg-white/10 backdrop-blur-sm border border-white/20 rounded-sm text-white placeholder-white/50 focus:outline-none focus:ring-2 focus:ring-[#b39359]/50 focus:border-[#b39359] transition-all text-sm"
+                        placeholder="Enter captcha"
+                        required={!isLogin}
+                        autoComplete="off"
+                      />
+                      <div className="px-4 py-3 bg-white/20 backdrop-blur-sm border border-white/30 rounded-sm text-[#b39359] font-bold text-lg tracking-wider min-w-[100px] text-center shrink-0">
+                        {captchaValue}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={generateCaptcha}
+                      className="text-xs text-white/80 hover:text-[#b39359] underline transition-colors"
+                    >
+                      Can&apos;t read it? Click to refresh.
+                    </button>
+                  </div>
                 )}
 
                 {/* Remember Me & Forgot Password (Login Only) */}
@@ -1258,6 +1107,11 @@ export default function LoginPage() {
                     {isLogin ? 'Register Now' : 'Sign In'}
                   </button>
                 </p>
+                {isLogin && USE_MOCK_AUTH && (
+                  <p className="mt-4 text-center text-[11px] text-white/45">
+                    Demo mode: Sign In uses the prefilled email/password — no API.
+                  </p>
+                )}
               </div>
               </>
               )}

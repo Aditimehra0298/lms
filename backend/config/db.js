@@ -32,7 +32,8 @@ const dbConfig = {
   database: process.env.DB_NAME || 'sft_trainings',
   waitForConnections: true,
   connectionLimit: 10,
-  queueLimit: 0
+  queueLimit: 0,
+  connectTimeout: parseInt(process.env.DB_CONNECT_TIMEOUT_MS, 10) || 10000
 };
 
 // Create connection pool

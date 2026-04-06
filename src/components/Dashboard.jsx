@@ -227,6 +227,32 @@ export default function Dashboard() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [selectedCourseDescription, setSelectedCourseDescription] = useState(null);
   const [courseCategories, setCourseCategories] = useState([]);
+  const [authReady, setAuthReady] = useState(false);
+
+  useEffect(() => {
+    const token = localStorage.getItem('authToken');
+    if (!token) {
+      navigate('/login', { replace: true });
+      return;
+    }
+    try {
+      const raw = localStorage.getItem('currentUser');
+      if (!raw || raw === 'undefined') {
+        navigate('/login', { replace: true });
+        return;
+      }
+      const user = JSON.parse(raw);
+      if (user && user.role_id === 1) {
+        navigate('/admin', { replace: true });
+        return;
+      }
+      setAuthReady(true);
+    } catch {
+      localStorage.removeItem('authToken');
+      localStorage.removeItem('currentUser');
+      navigate('/login', { replace: true });
+    }
+  }, [navigate]);
 
   useEffect(() => {
     Promise.all([publicAPI.getCategories(), publicAPI.getCourses()])
@@ -624,9 +650,19 @@ export default function Dashboard() {
     }
   };
 
+  if (!authReady) {
+    return (
+      <div className="min-h-screen bg-[#faf9f6] flex flex-col items-center justify-center gap-4 px-6 text-stone-600 text-sm">
+        <div className="w-8 h-8 border-2 border-[#b39359] border-t-transparent rounded-full animate-spin" aria-hidden />
+        <p>Loading…</p>
+      </div>
+    );
+  }
+
   return (
-    <div className="flex h-screen font-sans overflow-hidden" style={{ backgroundColor: '#faf9f6' }}>
+    <div className="flex flex-col h-screen font-sans overflow-hidden" style={{ backgroundColor: '#faf9f6' }}>
       <style>{`@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=Inter:wght@400;500;600&display=swap'); .serif { font-family: 'Playfair Display', serif; }`}</style>
+      <div className="flex flex-1 min-h-0 overflow-hidden">
       {/* Sidebar */}
       <aside 
         className={`
@@ -743,6 +779,7 @@ export default function Dashboard() {
           {renderContent()}
         </div>
       </main>
+      </div>
     </div>
   );
 }

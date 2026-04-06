@@ -319,11 +319,11 @@ app.use((err, req, res, next) => {
 // Start server
 const startServer = async () => {
   console.log('\n🚀 Starting SFT LMS Backend Server...\n');
-  
-  // Test database connection
-  const dbConnected = await testConnection();
-  
-  const server = app.listen(PORT, () => {
+
+  // Bind HTTP first so the API is reachable even if MySQL is slow or down.
+  // (Previously we awaited testConnection() before listen(), so a hanging DB
+  // blocked the server from ever starting — frontend showed "Cannot reach server".)
+  const server = app.listen(PORT, async () => {
     console.log(`\n✅ Server running on http://localhost:${PORT}`);
     console.log('\n📡 API Endpoints:');
     console.log('   POST /api/auth/login     - User login');
@@ -332,10 +332,11 @@ const startServer = async () => {
     console.log('   POST /api/users          - Create user (admin)');
     console.log('   PUT  /api/users/:id      - Update user (admin)');
     console.log('   DELETE /api/users/:id    - Delete user (admin)');
-    
+
+    const dbConnected = await testConnection();
     if (!dbConnected) {
-      console.log('\n⚠️  Database not connected! Update credentials in config/db.js');
-      console.log('   The server is running but API calls will fail until DB is configured.\n');
+      console.log('\n⚠️  Database not connected! Update backend/.env (DB_HOST, DB_USER, DB_PASSWORD, DB_NAME).');
+      console.log('   The server is running but login/data APIs will fail until MySQL is configured.\n');
     }
     console.log('\n');
   });

@@ -3,7 +3,10 @@
  * Handles all HTTP requests to the backend
  */
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5001/api';
+// Dev/preview: use /api so Vite proxies to the backend (see vite.config.js). Set VITE_API_URL for production.
+const API_BASE_URL =
+  import.meta.env.VITE_API_URL ||
+  (import.meta.env.DEV ? '/api' : 'http://localhost:5001/api');
 
 // Get stored token
 const getToken = () => localStorage.getItem('authToken');
@@ -37,7 +40,18 @@ const apiRequest = async (endpoint, options = {}) => {
       },
     });
 
-    const data = await response.json();
+    const text = await response.text();
+    let data;
+    try {
+      data = text ? JSON.parse(text) : {};
+    } catch {
+      if (!response.ok) {
+        throw new Error(
+          text?.slice(0, 120) || `Server error (${response.status}). Is the backend running on port 5001?`
+        );
+      }
+      throw new Error('Invalid JSON from server');
+    }
 
     if (!response.ok) {
       throw new Error(data.message || 'API request failed');
@@ -47,7 +61,9 @@ const apiRequest = async (endpoint, options = {}) => {
   } catch (error) {
     console.error(`API Error (${endpoint}):`, error.message);
     if (error.message === 'Failed to fetch' || error.name === 'TypeError') {
-      throw new Error('Cannot reach server. Start the backend: cd backend && npm run dev');
+      throw new Error(
+        'API not running. From project root run: npm run dev:all  — or two terminals: (1) cd backend && npm run dev  (2) npm run dev'
+      );
     }
     throw error;
   }

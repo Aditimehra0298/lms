@@ -19,6 +19,9 @@ USE sft_trainings;
 -- Note: trng_users table is already populated from trng_users (1).sql
 -- Fields: id, candidate_name, mobile, email, password, role_id, 
 --         date_of_birth, industry, designation, experience, status, etc.
+--
+-- Fresh install (empty MySQL): create database + trng_users + roles + company FK:
+--   mysql -u root -p < backend/scripts/mysql-fresh-auth-and-users.sql
 
 -- =============================================
 -- TABLE: trng_roles
